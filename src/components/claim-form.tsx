@@ -171,36 +171,34 @@ export function ClaimForm({
 
   const effectiveChargeCents =
     context && context.allTimeStandingCents > 0
-      ? Math.max(0, dollarsToCents(isValidDollars ? numericDollars : 0) - context.allTimeStandingCents)
+      ? Math.max(
+          0,
+          dollarsToCents(isValidDollars ? numericDollars : 0) - context.allTimeStandingCents
+        )
       : dollarsToCents(isValidDollars ? numericDollars : 0);
 
   const predictedRank = context?.claimRank ?? 1;
   const isExistingListing = (context?.allTimeStandingCents ?? 0) > 0;
 
   return (
-    <section
-      id="claim-box"
-      className="mx-auto w-full max-w-2xl rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-6"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex flex-wrap items-center justify-center gap-2 text-center">
-          <h2 className="text-base font-semibold tracking-tight sm:text-lg">
-            {predictedRank === 1
-              ? "Claim #1 for"
-              : `Claim #${predictedRank} for`}
+    <section id="claim-box" className="mx-auto w-full max-w-3xl scroll-mt-24">
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 text-center">
+          <h2 className="text-lg font-semibold tracking-tight sm:text-xl">
+            {predictedRank === 1 ? "Claim #1 for" : `Claim #${predictedRank} for`}
           </h2>
 
-          <div className="inline-flex items-center rounded-xl border border-input bg-background p-1 shadow-2xs">
+          <div className="inline-flex items-center rounded-full border border-border bg-white px-1.5 py-1 shadow-2xs dark:bg-card">
             <button
               type="button"
               onClick={() => stepAmount(-1)}
               aria-label="Decrease rank by one dollar"
-              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="inline-flex size-7 items-center justify-center rounded-full text-primary transition-colors hover:bg-secondary"
             >
               <Minus className="size-4" />
             </button>
 
-            <div className="flex items-center px-1.5 font-mono text-lg font-semibold tabular-nums">
+            <div className="flex items-center px-1.5 font-mono text-base font-semibold tabular-nums sm:text-lg">
               <span className="text-primary">{siteConfig.pricing.currencySymbol}</span>
               <input
                 type="text"
@@ -221,14 +219,14 @@ export function ClaimForm({
               type="button"
               onClick={() => stepAmount(1)}
               aria-label="Increase rank by one dollar"
-              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="inline-flex size-7 items-center justify-center rounded-full text-primary transition-colors hover:bg-secondary"
             >
               <Plus className="size-4" />
             </button>
           </div>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-[1fr_170px_auto]">
+        <div className="mx-auto flex max-w-2xl flex-col items-stretch gap-2.5 sm:flex-row">
           <input
             ref={urlFieldRef}
             type="text"
@@ -239,22 +237,32 @@ export function ClaimForm({
             }}
             placeholder="Your product URL or @handle"
             aria-label="Your product URL or @handle"
-            className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-white px-3.5 text-sm shadow-2xs outline-none transition-colors placeholder:text-muted-foreground focus:border-primary dark:bg-card"
           />
 
-          <select
-            aria-label="Category"
-            value={isExistingListing && context?.placementCategorySlug ? context.placementCategorySlug : categorySlug}
-            disabled={isExistingListing}
-            onChange={(e) => setCategorySlug(e.target.value)}
-            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none transition-colors focus:border-primary disabled:opacity-65"
-          >
-            {siteConfig.categories.map((cat) => (
-              <option key={cat.slug} value={cat.slug}>
-                {cat.shortName}
-              </option>
-            ))}
-          </select>
+          <div className="relative sm:w-48">
+            <select
+              aria-label="Category"
+              value={
+                isExistingListing && context?.placementCategorySlug
+                  ? context.placementCategorySlug
+                  : categorySlug
+              }
+              disabled={isExistingListing}
+              onChange={(e) => setCategorySlug(e.target.value)}
+              className="h-11 w-full appearance-none rounded-xl border border-input bg-white pr-9 pl-3.5 text-sm shadow-2xs outline-none transition-colors focus:border-primary disabled:opacity-65 dark:bg-card"
+            >
+              {siteConfig.categories.map((cat) => (
+                <option key={cat.slug} value={cat.slug}>
+                  {cat.shortName}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </div>
 
           <button
             type="submit"
@@ -264,7 +272,7 @@ export function ClaimForm({
               !urlInput.trim() ||
               !isValidDollars
             }
-            className="h-11 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-11 shrink-0 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-xs transition-all hover:brightness-95 disabled:bg-secondary disabled:text-muted-foreground disabled:shadow-none"
           >
             {submitting
               ? "Starting…"
@@ -275,47 +283,46 @@ export function ClaimForm({
         </div>
 
         {context && urlInput.trim() ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-secondary/70 px-3 py-2 text-xs text-muted-foreground">
-            <span>
-              {isExistingListing ? (
-                <>
-                  Currently ranked at{" "}
-                  <strong className="text-foreground">
-                    {formatUsd(context.allTimeStandingCents)}
-                  </strong>{" "}
-                  — checkout charges only the{" "}
-                  <strong className="text-primary">
-                    {formatUsd(effectiveChargeCents)}
-                  </strong>{" "}
-                  difference.
-                </>
-              ) : (
-                <>
-                  Estimated position: All-time{" "}
-                  <strong className="text-foreground">
-                    #{context.allTimeRank ?? 1}
-                  </strong>
-                  {" · "}Today{" "}
-                  <strong className="text-foreground">
-                    #{context.todayRank ?? 1}
-                  </strong>
-                  {" · "}Category{" "}
-                  <strong className="text-foreground">
-                    #{context.categoryRank ?? 1}
-                  </strong>
-                </>
-              )}
-            </span>
-          </div>
+          <p className="mx-auto max-w-xl text-center text-xs text-muted-foreground">
+            {isExistingListing ? (
+              <>
+                Already on the board at{" "}
+                <strong className="text-foreground">
+                  {formatUsd(context.allTimeStandingCents)}
+                </strong>
+                . Checkout only charges the{" "}
+                <strong className="text-primary">
+                  {formatUsd(effectiveChargeCents)}
+                </strong>{" "}
+                difference.
+              </>
+            ) : (
+              <>
+                Estimated rank:{" "}
+                <strong className="text-foreground">
+                  #{context.allTimeRank ?? 1}
+                </strong>{" "}
+                All-time ·{" "}
+                <strong className="text-foreground">
+                  #{context.todayRank ?? 1}
+                </strong>{" "}
+                Today ·{" "}
+                <strong className="text-foreground">
+                  #{context.categoryRank ?? 1}
+                </strong>{" "}
+                in category
+              </>
+            )}
+          </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <label className="inline-flex cursor-pointer items-center gap-2">
+        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
+          <label className="inline-flex cursor-pointer items-center gap-1.5">
             <input
               type="checkbox"
               checked={acceptedTerms}
               onChange={(e) => setAcceptedTerms(e.target.checked)}
-              className="size-3.5 rounded accent-primary"
+              className="size-3.5 cursor-pointer rounded accent-primary"
             />
             <span>
               I agree to the{" "}
@@ -333,7 +340,7 @@ export function ClaimForm({
           <button
             type="button"
             onClick={() => setShowCustomMeta((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <span>Optional title &amp; tagline</span>
             <ChevronDown
@@ -343,14 +350,14 @@ export function ClaimForm({
         </div>
 
         {showCustomMeta ? (
-          <div className="grid gap-2.5 rounded-xl border border-border bg-background p-3 sm:grid-cols-2">
+          <div className="mx-auto grid max-w-2xl gap-2.5 rounded-xl border border-border bg-white p-3 sm:grid-cols-2 dark:bg-card">
             <input
               type="text"
               value={customTitle}
               onChange={(e) => setCustomTitle(e.target.value)}
               maxLength={140}
               placeholder="Custom title (auto-fetched if empty)"
-              className="h-9 rounded-lg border border-input bg-card px-3 text-xs outline-none focus:border-primary"
+              className="h-9 rounded-lg border border-input bg-background px-3 text-xs outline-none focus:border-primary"
             />
             <input
               type="text"
@@ -358,7 +365,7 @@ export function ClaimForm({
               onChange={(e) => setCustomDescription(e.target.value)}
               maxLength={280}
               placeholder="Short tagline (auto-fetched if empty)"
-              className="h-9 rounded-lg border border-input bg-card px-3 text-xs outline-none focus:border-primary"
+              className="h-9 rounded-lg border border-input bg-background px-3 text-xs outline-none focus:border-primary"
             />
           </div>
         ) : null}

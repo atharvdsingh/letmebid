@@ -1,14 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Sparkles } from "lucide-react";
+import { CheckCircle2, Clock, Sparkles, Trophy } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useState } from "react";
-import { getCategoryBySlug, siteConfig } from "@/config/site.config";
+import { getCategoryBySlug, getCategoryOrFallback, siteConfig } from "@/config/site.config";
 import { formatUsd } from "@/lib/domain/pricing";
 import type { BoardKind, RankingPageResult } from "@/lib/domain/types";
 import { cn, daysSinceDate, formatRelativeTime } from "@/lib/utils";
+import { CategoryIcon } from "./category-icon";
 import { ClaimForm } from "./claim-form";
 import { RankingRow } from "./ranking-row";
 
@@ -87,6 +88,7 @@ export function LeaderboardBoard({
 
   const totalPages = Math.max(1, Math.ceil(data.totalCount / data.pageSize));
   const launchDays = daysSinceDate(siteConfig.brand.launchDateIso);
+  const showTodayAside = siteConfig.features.showTodaySidebar && board === "all-time";
 
   function handleClaimRank(dollars: number) {
     setPrefillAmountDollars(dollars);
@@ -104,9 +106,115 @@ export function LeaderboardBoard({
     return p <= 1 ? base : `${base}?page=${p}`;
   }
 
+  function renderTodaySidebar(limit: number) {
+    const entries = data.todayTopEntries.slice(0, limit);
+    return (
+      <section>
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold tracking-tight">
+            <Link href={todayHref} className="inline-flex items-center gap-1.5 hover:text-primary">
+              <span className="relative inline-flex size-1.5 shrink-0" aria-hidden="true">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-75 motion-reduce:animate-none" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
+              </span>
+              <span>Today&apos;s ranking</span>
+            </Link>
+          </h2>
+          <Link
+            href={todayHref}
+            className="shrink-0 text-xs font-medium text-primary hover:opacity-80"
+          >
+            See all →
+          </Link>
+        </div>
+
+        {entries.length === 0 ? (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Nobody has claimed a rank since midnight UTC.
+          </p>
+        ) : (
+          <ol className="flex flex-col divide-y divide-border/60">
+            {entries.map((item) => {
+              const cat = getCategoryOrFallback(item.categorySlug);
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={`/product/${encodeURIComponent(item.slug)}`}
+                    className="flex items-center gap-2 py-2 text-xs transition-colors hover:text-primary"
+                  >
+                    <span className="w-5 shrink-0 font-mono font-semibold text-muted-foreground">
+                      #{item.rank}
+                    </span>
+                    <span className="inline-flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-white dark:bg-card">
+                      {item.iconUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={item.iconUrl} alt="" className="size-full object-cover" />
+                      ) : (
+                        <CategoryIcon categorySlug={cat.slug} className="size-3 text-primary/70" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+                    <span className="shrink-0 font-mono font-semibold tabular-nums text-primary">
+                      {formatUsd(item.boardAmountCents)}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    );
+  }
+
+  function renderLatestActivityStrip() {
+    if (!siteConfig.features.showLatestActivity) return null;
+    if (data.latestActivity.length === 0) return null;
+
+    return (
+      <section className="my-5">
+        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <span className="relative inline-flex size-1.5 shrink-0" aria-hidden="true">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-75 motion-reduce:animate-none" />
+            <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
+          </span>
+          <span>Latest activity</span>
+        </div>
+
+        <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-5">
+          {data.latestActivity.map((bid) => {
+            const cat = getCategoryOrFallback(bid.categorySlug);
+            return (
+              <li key={bid.id} className="min-w-0">
+                <Link
+                  href={`/product/${encodeURIComponent(bid.slug)}`}
+                  className="grid h-full grid-cols-[auto_1fr] items-start gap-2 rounded-xl border border-border bg-card px-2.5 py-2 text-xs transition-colors hover:border-primary/40"
+                >
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-secondary text-primary/70">
+                    <CategoryIcon categorySlug={cat.slug} className="size-3" />
+                  </span>
+                  <div className="min-w-0 leading-tight">
+                    <p className="truncate font-semibold">{bid.title}</p>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {bid.resultingRank ? `at #${bid.resultingRank} · ` : ""}
+                      {formatUsd(bid.resultingTotalCents)}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-muted-foreground">
+                      {formatRelativeTime(bid.createdAt)}
+                    </p>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
-      {/* Hero Banner */}
+      {/* Hero */}
       <div className="mx-auto mb-6 max-w-2xl text-center">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
           {activeCategory
@@ -125,69 +233,73 @@ export function LeaderboardBoard({
           <div
             role="tablist"
             aria-label="Ranking board"
-            className="mx-auto mt-5 inline-flex items-center rounded-xl border border-border bg-secondary p-1"
+            className="mx-auto mt-5 inline-flex items-center rounded-full border border-border bg-card p-1"
           >
             <Link
               role="tab"
               aria-selected={board === "all-time"}
               href={allTimeHref}
               className={cn(
-                "rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
                 board === "all-time"
-                  ? "bg-card text-foreground shadow-2xs"
+                  ? "bg-primary/12 text-primary"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              All-time
+              <Trophy className="size-3.5" aria-hidden="true" />
+              <span>All-time</span>
             </Link>
             <Link
               role="tab"
               aria-selected={board === "today"}
               href={todayHref}
               className={cn(
-                "rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+                "inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
                 board === "today"
-                  ? "bg-card text-foreground shadow-2xs"
+                  ? "bg-primary/12 text-primary"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              Today
+              <Clock className="size-3.5" aria-hidden="true" />
+              <span>Today</span>
             </Link>
           </div>
         ) : null}
       </div>
 
-      {/* Post-checkout celebration or cancellation alert */}
+      {/* Subtle post-checkout confirmation */}
       {claimedSlug ? (
-        <div className="mx-auto mb-5 flex max-w-2xl items-center justify-between gap-3 rounded-2xl border border-live/40 bg-live/10 px-4 py-3 text-sm">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto mb-5 flex max-w-2xl items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-xs shadow-2xs sm:text-sm">
+          <div className="flex items-center gap-2">
             <CheckCircle2 className="size-4 shrink-0 text-live" />
             <span>
               Rank claimed!{" "}
               <Link
                 href={`/product/${encodeURIComponent(claimedSlug)}`}
-                className="font-semibold underline underline-offset-2"
+                className="font-semibold text-primary underline underline-offset-2"
               >
                 View listing
-              </Link>{" "}
-              {claimedRank ? `(currently #${claimedRank})` : ""}.
+              </Link>
+              {claimedRank ? (
+                <span className="text-muted-foreground"> · currently #{claimedRank}</span>
+              ) : null}
             </span>
           </div>
-          <Link href="/" className="text-xs text-muted-foreground hover:text-foreground">
+          <Link href={allTimeHref} className="text-xs text-muted-foreground hover:text-foreground">
             Dismiss
           </Link>
         </div>
       ) : null}
 
       {checkoutCancelled ? (
-        <div className="mx-auto mb-5 max-w-2xl rounded-2xl border border-border bg-secondary px-4 py-3 text-center text-xs text-muted-foreground">
+        <div className="mx-auto mb-5 max-w-2xl rounded-xl border border-border bg-secondary px-4 py-2.5 text-center text-xs text-muted-foreground">
           Checkout was cancelled — no charges were made.
         </div>
       ) : null}
 
-      {/* Claim Widget */}
+      {/* Claim Form */}
       {board !== "daily" ? (
-        <div className="mb-8">
+        <div className="mb-10">
           <ClaimForm
             board={board}
             claimSummary={data.claimSummary}
@@ -199,15 +311,27 @@ export function LeaderboardBoard({
         </div>
       ) : null}
 
-      {/* Main Leaderboard + Sidebar */}
-      <div className="grid gap-8 lg:grid-cols-[1fr_290px] lg:items-start">
-        <div className="min-w-0">
+      {/* Leaderboard + Borderless Today Sidebar */}
+      <div
+        id="leaderboard"
+        className={cn(
+          "flex scroll-mt-6 flex-col gap-6",
+          showTodayAside && "md:grid md:grid-cols-[minmax(0,1fr)_15rem] md:items-start md:gap-8"
+        )}
+      >
+        {showTodayAside ? (
+          <aside className="hidden min-w-0 md:order-2 md:block">
+            {renderTodaySidebar(siteConfig.board.todaySidebarLimit)}
+          </aside>
+        ) : null}
+
+        <div className="min-w-0 md:order-1">
           {data.entries.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center">
-              <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <div className="mx-auto flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Sparkles className="size-5" />
               </div>
-              <h2 className="mt-4 text-base font-semibold">
+              <h2 className="mt-3.5 text-base font-semibold">
                 {board === "today"
                   ? "Nobody has claimed a rank since midnight UTC."
                   : board === "daily"
@@ -237,12 +361,13 @@ export function LeaderboardBoard({
               ) : null}
             </div>
           ) : (
-            <div className="space-y-0.5">
+            <div>
               {data.entries.map((entry, idx) => {
                 const showTopMilestone =
                   entry.rank === siteConfig.board.topMilestoneRank &&
                   data.totalCount > siteConfig.board.topMilestoneRank;
                 const isPrevPodium = idx > 0 && data.entries[idx - 1].rank <= 3;
+                const showInlineActivityAfterTen = entry.rank === 10;
 
                 return (
                   <Fragment key={entry.id}>
@@ -253,6 +378,12 @@ export function LeaderboardBoard({
                       allowClaim={board !== "daily"}
                       onClaimRank={handleClaimRank}
                     />
+                    {entry.rank === 3 && showTodayAside ? (
+                      <div className="py-4 md:hidden">
+                        {renderTodaySidebar(siteConfig.board.todaySidebarMobileLimit)}
+                      </div>
+                    ) : null}
+                    {showInlineActivityAfterTen ? renderLatestActivityStrip() : null}
                     {showTopMilestone ? (
                       <div
                         role="separator"
@@ -270,11 +401,26 @@ export function LeaderboardBoard({
                 );
               })}
 
+              {/* If fewer than 10 entries, render Latest activity cleanly below the list */}
+              {data.entries.length > 0 &&
+              data.entries[data.entries.length - 1].rank < 10
+                ? renderLatestActivityStrip()
+                : null}
+
+              {/* Mobile Today's ranking when fewer than 3 entries */}
+              {data.entries.length > 0 &&
+              data.entries[data.entries.length - 1].rank < 3 &&
+              showTodayAside ? (
+                <div className="pt-4 md:hidden">
+                  {renderTodaySidebar(siteConfig.board.todaySidebarMobileLimit)}
+                </div>
+              ) : null}
+
               {/* Pagination */}
               {totalPages > 1 ? (
                 <nav
                   aria-label="Ranking pages"
-                  className="flex items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted-foreground"
+                  className="mt-4 flex items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted-foreground"
                 >
                   <div className="flex items-center gap-1.5">
                     <Link
@@ -315,100 +461,11 @@ export function LeaderboardBoard({
             </div>
           )}
         </div>
-
-        {/* Sidebar */}
-        <aside className="space-y-4">
-          {siteConfig.features.showTodaySidebar && board !== "today" ? (
-            <section className="rounded-2xl border border-border bg-card p-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">
-                  <Link href={todayHref} className="hover:text-primary">
-                    Today&apos;s ranking
-                  </Link>
-                </h2>
-                <Link
-                  href={todayHref}
-                  className="text-xs font-medium text-muted-foreground hover:text-foreground"
-                >
-                  See all →
-                </Link>
-              </div>
-
-              {data.todayTopEntries.length === 0 ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Nobody has claimed a rank since midnight UTC.
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-2.5">
-                  {data.todayTopEntries.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 text-xs"
-                    >
-                      <Link
-                        href={`/product/${encodeURIComponent(item.slug)}`}
-                        className="flex min-w-0 items-center gap-2 hover:text-primary"
-                      >
-                        <span className="font-mono font-semibold text-primary">
-                          #{item.rank}
-                        </span>
-                        <span className="truncate font-medium">{item.title}</span>
-                      </Link>
-                      <span className="shrink-0 font-mono font-semibold tabular-nums">
-                        {formatUsd(item.boardAmountCents)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ) : null}
-
-          {siteConfig.features.showLatestActivity ? (
-            <section className="rounded-2xl border border-border bg-card p-4">
-              <div className="flex items-center gap-2">
-                <span className="relative inline-flex size-1.5 shrink-0">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-75 motion-reduce:animate-none" />
-                  <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
-                </span>
-                <h2 className="text-sm font-semibold">Latest activity</h2>
-              </div>
-
-              {data.latestActivity.length === 0 ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  No bids placed yet.
-                </p>
-              ) : (
-                <ul className="mt-3 space-y-2.5">
-                  {data.latestActivity.map((bid) => (
-                    <li key={bid.id}>
-                      <Link
-                        href={`/product/${encodeURIComponent(bid.slug)}`}
-                        className="block rounded-xl p-1.5 -mx-1.5 transition-colors hover:bg-secondary/70"
-                      >
-                        <p className="truncate text-xs font-medium text-foreground">
-                          {bid.title}
-                        </p>
-                        <p className="mt-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                          <span className="font-mono tabular-nums">
-                            {bid.resultingRank ? `at #${bid.resultingRank} · ` : ""}
-                            {formatUsd(bid.resultingTotalCents)}
-                          </span>
-                          <span>{formatRelativeTime(bid.createdAt)}</span>
-                        </p>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ) : null}
-        </aside>
       </div>
 
       {/* Bottom Live Stats Strip */}
       {siteConfig.features.showFooterStats ? (
-        <section className="mt-12 rounded-2xl border border-border bg-card px-4 py-6 text-center">
+        <section className="mt-12 border-t border-border pt-8 text-center">
           <p className="text-xs text-muted-foreground">
             Stats for{" "}
             <Link href="/about" className="font-medium text-foreground underline underline-offset-4">
@@ -416,7 +473,7 @@ export function LeaderboardBoard({
             </Link>{" "}
             {launchDays > 0 ? `(${launchDays.toLocaleString("en-US")} days since launch)` : ""}
           </p>
-          <div className="mt-4 grid grid-cols-3 gap-4">
+          <div className="mx-auto mt-4 grid max-w-md grid-cols-3 gap-4">
             <div>
               <p className="font-mono text-lg font-semibold tabular-nums sm:text-xl">
                 {(visitorStats?.visitorsSinceLaunch ?? 1).toLocaleString("en-US")}
