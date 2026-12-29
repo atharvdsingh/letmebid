@@ -1,0 +1,77 @@
+import {
+  Activity,
+  BarChart3,
+  Bot,
+  Briefcase,
+  Building2,
+  CheckSquare,
+  Compass,
+  Coins,
+  Cpu,
+  Gamepad2,
+  Globe,
+  GraduationCap,
+  Headphones,
+  Image as ImageIcon,
+  Kanban,
+  Layers,
+  MapPin,
+  Megaphone,
+  Newspaper,
+  Palette,
+  PenLine,
+  SearchCheck,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+  UserCheck,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+const CATEGORY_ICON_MAP: Record<string, LucideIcon> = {
+  "ai-agents-infrastructure": Bot,
+  "seo-ai-visibility": SearchCheck,
+  "marketing-advertising": Megaphone,
+  analytics: BarChart3,
+  "crypto-web3-investing": Coins,
+  "developer-tools": Cpu,
+  "business-finance-legal": Briefcase,
+  "security-privacy-compliance": ShieldCheck,
+  "health-fitness-wellness": Activity,
+  "social-media-creator-tools": Share2,
+  "leaderboards-attention": Trophy,
+  "hiring-jobs-careers": UserCheck,
+  "education-learning": GraduationCap,
+  "agencies-studios-services": Sparkles,
+  "ecommerce-retail": ShoppingBag,
+  "domains-web-assets": Globe,
+  "games-entertainment": Gamepad2,
+  "people-profiles": Users,
+  "productivity-personal-tools": CheckSquare,
+  "product-management": Kanban,
+  "design-creative": Palette,
+  "writing-content": PenLine,
+  "directories-launch-discovery": Compass,
+  "ai-media-generation": ImageIcon,
+  "audio-voice-podcasting": Headphones,
+  "sales-lead-generation": TrendingUp,
+  "travel-local-lifestyle": MapPin,
+  "real-estate-property": Building2,
+  "media-news": Newspaper,
+  other: Layers,
+};
+
+export function CategoryIcon({
+  categorySlug,
+  className = "size-3.5",
+}: {
+  categorySlug: string;
+  className?: string;
+}) {
+  const Icon = CATEGORY_ICON_MAP[categorySlug] ?? Layers;
+  return <Icon className={className} aria-hidden="true" />;
+}
