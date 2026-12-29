@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getLeaderboardRepository } from "@/lib/db";
+import { MockLeaderboardRepository } from "@/lib/db/mock-repository";
 
 export const dynamic = "force-dynamic";
 
@@ -27,5 +28,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Listing not found." }, { status: 404 });
   }
 
-  return NextResponse.json(result);
+  const response = NextResponse.json(result);
+  if (repo instanceof MockLeaderboardRepository) {
+    await repo.syncCookieOnResponse(response);
+  }
+  return response;
 }

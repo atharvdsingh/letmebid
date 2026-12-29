@@ -17,6 +17,11 @@ import type {
   VisitorStats,
 } from "@/lib/domain/types";
 import { getUtcDateKey } from "@/lib/utils";
+import {
+  type MockStoreState,
+  readMockRequestCookies,
+  writeMockStateCookie,
+} from "./mock-cookie-persistence";
 import type {
   CompleteCheckoutResult,
   CreateCheckoutRecordInput,
@@ -24,20 +29,13 @@ import type {
   GetRankingPageInput,
   LeaderboardRepository,
 } from "./types";
-
-interface MockStoreState {
-  listings: RankingEntry[];
-  bids: BidEvent[];
-  checkouts: Map<string, CheckoutRecord>;
-  nextOrderNumber: number;
-  pageViews: number;
-}
+import type { NextResponse } from "next/server";
 
 declare global {
   var __rankbidMockStore: MockStoreState | undefined;
 }
 
-function getStore(): MockStoreState {
+function getGlobalStore(): MockStoreState {
   if (!globalThis.__rankbidMockStore) {
     globalThis.__rankbidMockStore = {
       listings: [],
@@ -48,6 +46,16 @@ function getStore(): MockStoreState {
     };
   }
   return globalThis.__rankbidMockStore;
+}
+
+function createEmptyStore(): MockStoreState {
+  return {
+    listings: [],
+    bids: [],
+    checkouts: new Map<string, CheckoutRecord>(),
+    nextOrderNumber: 1,
+    pageViews: 1,
+  };
 }
 
 function sortEntriesForBoard(
@@ -82,13 +90,42 @@ function computePredictedRank(
 
 export class MockLeaderboardRepository implements LeaderboardRepository {
   readonly providerName = "mock";
+  private requestStore: MockStoreState | null = null;
+  private cookieBacked = false;
 
-  private getRankedList(
+  private async resolveStore(): Promise<MockStoreState> {
+    if (this.requestStore) return this.requestStore;
+
+    const { persistedState, hasSessionCookie } = await readMockRequestCookies();
+    if (persistedState) {
+      this.requestStore = persistedState;
+      this.cookieBacked = true;
+      return this.requestStore;
+    }
+
+    if (hasSessionCookie) {
+      this.requestStore = createEmptyStore();
+      this.cookieBacked = true;
+      return this.requestStore;
+    }
+
+    this.requestStore = getGlobalStore();
+    this.cookieBacked = false;
+    return this.requestStore;
+  }
+
+  async syncCookieOnResponse(response: NextResponse): Promise<void> {
+    if (this.requestStore && this.cookieBacked) {
+      writeMockStateCookie(response, this.requestStore);
+    }
+  }
+
+  private rankListFromStore(
+    store: MockStoreState,
     board: BoardKind,
     categorySlug?: string | null,
     dateKey?: string | null
   ): RankedListingView[] {
-    const store = getStore();
     const todayUtc = getUtcDateKey();
 
     let sourceEntries = store.listings;
@@ -106,7 +143,6 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
       );
     }
 
-    // Daily UTC board (either live today or historical UTC day)
     const targetDay = dateKey || todayUtc;
     const spendByListingId = new Map<string, number>();
     for (const bid of store.bids) {
@@ -121,18 +157,18 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getRankingPage(input: GetRankingPageInput): Promise<RankingPageResult> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const pageSize = Math.max(1, input.pageSize ?? siteConfig.board.pageSize);
     const pageNumber = Math.max(1, input.page ?? 1);
     const selectedCategorySlug = input.categorySlug || null;
     const dateKey = input.dateKey || null;
 
-    const ranked = this.getRankedList(input.board, selectedCategorySlug, dateKey);
+    const ranked = this.rankListFromStore(store, input.board, selectedCategorySlug, dateKey);
     const totalCount = ranked.length;
     const start = (pageNumber - 1) * pageSize;
     const entries = ranked.slice(start, start + pageSize);
 
-    const todayTopEntries = this.getRankedList("today", selectedCategorySlug).slice(
+    const todayTopEntries = this.rankListFromStore(store, "today", selectedCategorySlug).slice(
       0,
       siteConfig.board.todaySidebarLimit
     );
@@ -160,15 +196,16 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getClaimContext(input: GetClaimContextInput): Promise<ClaimContextResult> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const todayUtc = getUtcDateKey();
     const existing = input.identityKey
       ? store.listings.find((e) => e.identityKey === input.identityKey) ?? null
       : null;
 
-    const allTimeRanked = this.getRankedList("all-time");
-    const todayRanked = this.getRankedList("today");
-    const activeBoardRanked = this.getRankedList(
+    const allTimeRanked = this.rankListFromStore(store, "all-time");
+    const todayRanked = this.rankListFromStore(store, "today");
+    const activeBoardRanked = this.rankListFromStore(
+      store,
       input.board === "daily" ? "today" : input.board,
       input.categorySlug
     );
@@ -179,7 +216,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
       input.categorySlug ??
       siteConfig.fallbackCategorySlug;
 
-    const categoryRanked = this.getRankedList("all-time", placementCategory);
+    const categoryRanked = this.rankListFromStore(store, "all-time", placementCategory);
     const categoryTopOther =
       categoryRanked.find((e) => e.identityKey !== (existing?.identityKey ?? null))
         ?.boardAmountCents ?? null;
@@ -258,15 +295,15 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getProductBySlug(slug: string): Promise<ProductDetailResult | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const decoded = decodeURIComponent(slug).toLowerCase();
     const entry = store.listings.find((e) => e.slug.toLowerCase() === decoded);
     if (!entry) return null;
 
-    const allTime = this.getRankedList("all-time");
-    const today = this.getRankedList("today");
-    const catAllTime = this.getRankedList("all-time", entry.categorySlug);
-    const catToday = this.getRankedList("today", entry.categorySlug);
+    const allTime = this.rankListFromStore(store, "all-time");
+    const today = this.rankListFromStore(store, "today");
+    const catAllTime = this.rankListFromStore(store, "all-time", entry.categorySlug);
+    const catToday = this.rankListFromStore(store, "today", entry.categorySlug);
 
     const allTimeRank = allTime.find((e) => e.id === entry.id)?.rank ?? 1;
     const todayRank = today.find((e) => e.id === entry.id)?.rank ?? null;
@@ -288,12 +325,12 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getListingByIdentityKey(identityKey: string): Promise<RankingEntry | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     return store.listings.find((e) => e.identityKey === identityKey) ?? null;
   }
 
   async getDailyArchive(): Promise<DailyArchiveDay[]> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const dates = new Set<string>([getUtcDateKey()]);
     for (const bid of store.bids) {
       dates.add(bid.utcDate);
@@ -302,7 +339,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
     const sortedDates = [...dates].sort((a, b) => b.localeCompare(a));
     return sortedDates.map((dateKey) => {
       const dayBids = store.bids.filter((b) => b.utcDate === dateKey);
-      const ranked = this.getRankedList("daily", null, dateKey);
+      const ranked = this.rankListFromStore(store, "daily", null, dateKey);
       const totalRevenueCents = dayBids.reduce((acc, b) => acc + b.deltaCents, 0);
       return {
         dateKey,
@@ -317,8 +354,9 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   async getCategoryStats(): Promise<
     Array<{ slug: string; count: number; topEntry: RankedListingView | null }>
   > {
+    const store = await this.resolveStore();
     return siteConfig.categories.map((cat) => {
-      const ranked = this.getRankedList("all-time", cat.slug);
+      const ranked = this.rankListFromStore(store, "all-time", cat.slug);
       return {
         slug: cat.slug,
         count: ranked.length,
@@ -328,8 +366,9 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async searchListings(query: string, limit = 20): Promise<RankedListingView[]> {
+    const store = await this.resolveStore();
     const q = query.trim().toLowerCase();
-    const ranked = this.getRankedList("all-time");
+    const ranked = this.rankListFromStore(store, "all-time");
     if (!q) return ranked.slice(0, limit);
     return ranked
       .filter((entry) => {
@@ -347,7 +386,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async incrementClick(listingId: string): Promise<{ clickCount: number } | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const entry = store.listings.find((e) => e.id === listingId);
     if (!entry) return null;
     entry.clickCount += 1;
@@ -356,12 +395,12 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getTotalRevenueCents(): Promise<number> {
-    const store = getStore();
+    const store = await this.resolveStore();
     return store.bids.reduce((sum, bid) => sum + bid.deltaCents, 0);
   }
 
   async getTotalProducts(): Promise<number> {
-    const store = getStore();
+    const store = await this.resolveStore();
     return store.listings.length;
   }
 
@@ -369,7 +408,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
     productsAddedToday: number;
     revenueTodayCents: number;
   }> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const todayUtc = getUtcDateKey();
     const todayBids = store.bids.filter((b) => b.utcDate === todayUtc);
     const uniqueListingsToday = new Set(todayBids.map((b) => b.listingId));
@@ -381,7 +420,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getVisitorStats(): Promise<VisitorStats> {
-    const store = getStore();
+    const store = await this.resolveStore();
     store.pageViews += 1;
     return {
       liveVisitorCount: 1,
@@ -392,7 +431,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async createCheckoutRecord(input: CreateCheckoutRecordInput): Promise<CheckoutRecord> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const record: CheckoutRecord = {
       ...input,
       status: "pending",
@@ -405,19 +444,19 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async getCheckoutRecord(sessionId: string): Promise<CheckoutRecord | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     return store.checkouts.get(sessionId) ?? null;
   }
 
   async restoreCheckoutRecord(record: CheckoutRecord): Promise<void> {
-    const store = getStore();
+    const store = await this.resolveStore();
     if (!store.checkouts.has(record.id)) {
       store.checkouts.set(record.id, record);
     }
   }
 
   async completeCheckoutSession(sessionId: string): Promise<CompleteCheckoutResult | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const session = store.checkouts.get(sessionId);
     if (!session) return null;
 
@@ -479,7 +518,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
       store.listings.push(entry);
     }
 
-    const allTimeRanked = this.getRankedList("all-time");
+    const allTimeRanked = this.rankListFromStore(store, "all-time");
     const resultingRank = allTimeRanked.find((e) => e.id === entry.id)?.rank ?? null;
 
     const bid: BidEvent = {
@@ -513,7 +552,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async cancelCheckoutSession(sessionId: string): Promise<CheckoutRecord | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const session = store.checkouts.get(sessionId);
     if (!session) return null;
     if (session.status === "pending") {
@@ -525,7 +564,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async updateListingCategory(listingId: string, categorySlug: string): Promise<RankingEntry | null> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const entry = store.listings.find((e) => e.id === listingId);
     if (!entry) return null;
     entry.categorySlug = getCategoryOrFallback(categorySlug).slug;
@@ -534,7 +573,7 @@ export class MockLeaderboardRepository implements LeaderboardRepository {
   }
 
   async deleteListing(listingId: string): Promise<boolean> {
-    const store = getStore();
+    const store = await this.resolveStore();
     const prevLen = store.listings.length;
     store.listings = store.listings.filter((e) => e.id !== listingId);
     store.bids = store.bids.filter((b) => b.listingId !== listingId);

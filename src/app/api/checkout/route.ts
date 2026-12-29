@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { siteConfig, getCategoryOrFallback } from "@/config/site.config";
 import { getLeaderboardRepository } from "@/lib/db";
+import { MOCK_CHECKOUT_COOKIE_NAME } from "@/lib/db/mock-cookie-persistence";
 import { resolveListingIdentity } from "@/lib/domain/identity";
 import { fetchListingMetadata } from "@/lib/domain/metadata";
 import {
@@ -171,7 +172,7 @@ export async function POST(request: Request) {
 
     if (paymentProvider.isSimulated) {
       response.cookies.set(
-        "mock_checkout_session",
+        MOCK_CHECKOUT_COOKIE_NAME,
         Buffer.from(JSON.stringify(checkoutRecord), "utf8").toString("base64url"),
         { httpOnly: true, sameSite: "lax", path: "/", maxAge: 3600 }
       );

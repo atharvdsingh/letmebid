@@ -2,17 +2,21 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getLeaderboardRepository } from "@/lib/db";
+import { MOCK_CHECKOUT_COOKIE_NAME } from "@/lib/db/mock-cookie-persistence";
+import { MockLeaderboardRepository } from "@/lib/db/mock-repository";
 import type { CheckoutRecord } from "@/lib/domain/types";
 
 export const dynamic = "force-dynamic";
 
-async function findOrRestoreSession(sessionId: string): Promise<CheckoutRecord | null> {
-  const repo = getLeaderboardRepository();
+async function findOrRestoreSession(
+  repo: ReturnType<typeof getLeaderboardRepository>,
+  sessionId: string
+): Promise<CheckoutRecord | null> {
   const existing = await repo.getCheckoutRecord(sessionId);
   if (existing) return existing;
 
   const cookieStore = await cookies();
-  const rawCookie = cookieStore.get("mock_checkout_session")?.value;
+  const rawCookie = cookieStore.get(MOCK_CHECKOUT_COOKIE_NAME)?.value;
   if (!rawCookie || !repo.restoreCheckoutRecord) return null;
 
   try {
@@ -36,7 +40,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Missing sessionId." }, { status: 400 });
   }
 
-  const session = await findOrRestoreSession(sessionId);
+  const repo = getLeaderboardRepository();
+  const session = await findOrRestoreSession(repo, sessionId);
   if (!session) {
     return NextResponse.json({ error: "Checkout session not found." }, { status: 404 });
   }
@@ -62,12 +67,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid action." }, { status: 400 });
   }
 
-  const session = await findOrRestoreSession(parsed.data.sessionId);
+  const repo = getLeaderboardRepository();
+  const session = await findOrRestoreSession(repo, parsed.data.sessionId);
   if (!session) {
     return NextResponse.json({ error: "Checkout session not found." }, { status: 404 });
   }
-
-  const repo = getLeaderboardRepository();
 
   if (parsed.data.action === "cancel") {
     const cancelled = await repo.cancelCheckoutSession(parsed.data.sessionId);
@@ -79,7 +83,7 @@ export async function POST(request: Request) {
       status: "cancelled",
       redirectUrl: `${base}?checkout=cancelled`,
     });
-    response.cookies.delete("mock_checkout_session");
+    response.cookies.delete(MOCK_CHECKOUT_COOKIE_NAME);
     return response;
   }
 
@@ -95,6 +99,10 @@ export async function POST(request: Request) {
     entry: completed.entry,
     bid: completed.bid,
   });
-  response.cookies.delete("mock_checkout_session");
+
+  if (repo instanceof MockLeaderboardRepository) {
+    await repo.syncCookieOnResponse(response);
+  }
+  response.cookies.delete(MOCK_CHECKOUT_COOKIE_NAME);
   return response;
 }
